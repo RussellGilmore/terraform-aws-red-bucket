@@ -153,14 +153,15 @@ resource "aws_cloudfront_distribution" "distribution" {
   }
 }
 
-# Upload files to S3 bucket if enable_static_website is true
-resource "aws_s3_object" "website_files" {
-  count = var.enable_static_website ? length(local.website_files_list) : 0
+# Upload the static website content, keyed by relative path so adding or
+# removing a file only touches that file's object.
+resource "aws_s3_object" "website_objects" {
+  for_each = local.website_files
 
   bucket = aws_s3_bucket.red_bucket.id
-  key    = local.website_files_list[count.index]
-  source = "${var.website_path}/${local.website_files_list[count.index]}"
-  etag   = filemd5("${var.website_path}/${local.website_files_list[count.index]}")
+  key    = each.value
+  source = "${var.website_path}/${each.value}"
+  etag   = filemd5("${var.website_path}/${each.value}")
 
   content_type = lookup({
     html = "text/html",
@@ -169,7 +170,18 @@ resource "aws_s3_object" "website_files" {
     png  = "image/png",
     jpg  = "image/jpeg",
     gif  = "image/gif"
-  }, regex(".*\\.(.*)$", local.website_files_list[count.index])[0], "application/octet-stream")
+  }, regex(".*\\.(.*)$", each.value)[0], "application/octet-stream")
+}
+
+# Migration from the count-based aws_s3_object.website_files (<= v2.0.0).
+# Forget the old instances without deleting them; website_objects re-uploads
+# the same keys over them, so the live site never loses files.
+removed {
+  from = aws_s3_object.website_files
+
+  lifecycle {
+    destroy = false
+  }
 }
 
 # Create a Route 53 record for the CloudFront distribution

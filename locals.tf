@@ -10,6 +10,6 @@ locals {
     var.additional_tags
   )
 
-  website_files      = var.enable_static_website ? fileset(var.website_path, "*") : []
-  website_files_list = var.enable_static_website ? tolist(local.website_files) : []
+  # Recursive match so nested folders (css/, js/, assets/, ...) are uploaded.
+  website_files = var.enable_static_website ? fileset(var.website_path, "**") : toset([])
 }
