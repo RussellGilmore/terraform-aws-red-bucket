@@ -23,6 +23,12 @@ variable "record_name" {
   type        = string
 }
 
+variable "website_path" {
+  description = "Directory of static content to upload. Defaults to the bundled ./site folder."
+  type        = string
+  default     = null
+}
+
 # ACM certs for CloudFront must live in us-east-1.
 provider "aws" {
   region = var.region
@@ -36,7 +42,7 @@ module "static_website" {
   apex_domain           = var.apex_domain
   record_name           = var.record_name
   enable_static_website = true
-  website_path          = "${path.module}/site"
+  website_path          = coalesce(var.website_path, "${path.module}/site")
   force_destroy         = true
 
   additional_tags = {

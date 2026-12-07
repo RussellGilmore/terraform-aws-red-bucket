@@ -154,23 +154,16 @@ resource "aws_cloudfront_distribution" "distribution" {
 }
 
 # Upload the static website content, keyed by relative path so adding or
-# removing a file only touches that file's object.
+# removing a file only touches that file's object. Content-Type is resolved
+# per file in local.website_objects.
 resource "aws_s3_object" "website_objects" {
-  for_each = local.website_files
+  for_each = local.website_objects
 
-  bucket = aws_s3_bucket.red_bucket.id
-  key    = each.value
-  source = "${var.website_path}/${each.value}"
-  etag   = filemd5("${var.website_path}/${each.value}")
-
-  content_type = lookup({
-    html = "text/html",
-    css  = "text/css",
-    js   = "application/javascript",
-    png  = "image/png",
-    jpg  = "image/jpeg",
-    gif  = "image/gif"
-  }, regex(".*\\.(.*)$", each.value)[0], "application/octet-stream")
+  bucket       = aws_s3_bucket.red_bucket.id
+  key          = each.key
+  source       = "${var.website_path}/${each.key}"
+  etag         = filemd5("${var.website_path}/${each.key}")
+  content_type = each.value
 }
 
 # Migration from the count-based aws_s3_object.website_files (<= v2.0.0).
