@@ -12,10 +12,10 @@ assignees: ""
 
 ## Environment
 
--   **Terraform Version:** <!-- e.g., 1.13.5 -->
--   **Provider Version:** <!-- e.g., AWS 6.20.0 -->
--   **Operating System:** <!-- e.g., macOS 14.0, Ubuntu 22.04, Windows 11 -->
--   **Region:** <!-- e.g., us-east-1 -->
+- **Terraform Version:** <!-- e.g., 1.13.5 -->
+- **Provider Version:** <!-- e.g., AWS 6.20.0 -->
+- **Operating System:** <!-- e.g., macOS 14.0, Ubuntu 22.04, Windows 11 -->
+- **Region:** <!-- e.g., us-east-1 -->
 
 ## Steps to Reproduce
 
