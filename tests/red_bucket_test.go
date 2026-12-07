@@ -3,15 +3,19 @@ package test
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/gruntwork-io/terratest/modules/random"
 	"github.com/gruntwork-io/terratest/modules/terraform"
 	test_structure "github.com/gruntwork-io/terratest/modules/test-structure"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var (
@@ -32,6 +36,25 @@ var (
 	}
 )
 
+// testSiteFiles is the test site layout and the Content-Type each object must
+// be uploaded with. It covers nested folders, an upper-case extension, a
+// dotted directory name, and files with no or an unknown extension.
+var testSiteFiles = map[string]string{
+	"index.html":        "text/html; charset=utf-8",
+	"css/style.css":     "text/css; charset=utf-8",
+	"js/app.js":         "text/javascript; charset=utf-8",
+	"js/vendor/lib.mjs": "text/javascript; charset=utf-8",
+	"data/config.json":  "application/json",
+	"img/logo.svg":      "image/svg+xml",
+	"img/Photo.PNG":     "image/png",
+	"fonts/inter.woff2": "font/woff2",
+	"favicon.ico":       "image/x-icon",
+	"robots.txt":        "text/plain; charset=utf-8",
+	"LICENSE":           "application/octet-stream",
+	"v1.2/CHANGELOG":    "application/octet-stream",
+	"archive/blob.xyz":  "application/octet-stream",
+}
+
 // Destroy the terraform code
 func destroyTerraform(t *testing.T, ctx context.Context) {
 	terraform.DestroyContext(t, ctx, opts)
@@ -51,31 +74,60 @@ func verifyRedBucketNames(t *testing.T, ctx context.Context) {
 	assert.Equal(t, expectedBucketName, actualBucketName)
 }
 
-func createTestSite() {
-	// Create the test-site directory
-	err := os.MkdirAll("../examples/static-website/site", 0755)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	// Create the index.html file
-	file, err := os.Create("../examples/static-website/site/index.html")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer file.Close()
-
-	// Write "Hello World" to the index.html file
-	_, err = file.WriteString("Hello World")
-	if err != nil {
-		log.Fatal(err)
+// createTestSite writes every file in testSiteFiles under dir, creating the
+// nested folders as it goes.
+func createTestSite(t *testing.T, dir string) {
+	for rel := range testSiteFiles {
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, "red-bucket fixture: %s\n", rel), 0o644))
 	}
 }
 
-func cleanupTestSite() {
-	err := os.RemoveAll("../examples/static-website/site")
-	if err != nil {
-		log.Fatal(err)
+func newS3Client(t *testing.T, ctx context.Context) *s3.Client {
+	var loadOpts []func(*config.LoadOptions) error
+	if awsRegion != "" {
+		loadOpts = append(loadOpts, config.WithRegion(awsRegion))
+	}
+	cfg, err := config.LoadDefaultConfig(ctx, loadOpts...)
+	require.NoError(t, err)
+	return s3.NewFromConfig(cfg)
+}
+
+// verifyWebsiteObjects checks that the bucket holds exactly the test site's
+// files (nested folders included) and that each has the expected Content-Type.
+func verifyWebsiteObjects(t *testing.T, ctx context.Context) {
+	bucket := terraform.OutputContext(t, ctx, opts, "red_bucket_name")
+	client := newS3Client(t, ctx)
+
+	var actualKeys []string
+	paginator := s3.NewListObjectsV2Paginator(client, &s3.ListObjectsV2Input{
+		Bucket: aws.String(bucket),
+	})
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		require.NoError(t, err)
+		for _, obj := range page.Contents {
+			actualKeys = append(actualKeys, aws.ToString(obj.Key))
+		}
+	}
+
+	expectedKeys := make([]string, 0, len(testSiteFiles))
+	for key := range testSiteFiles {
+		expectedKeys = append(expectedKeys, key)
+	}
+	assert.ElementsMatch(t, expectedKeys, actualKeys,
+		"bucket should hold exactly the test site files, nested folders included")
+
+	for key, want := range testSiteFiles {
+		t.Run(key, func(t *testing.T) {
+			out, err := client.HeadObject(ctx, &s3.HeadObjectInput{
+				Bucket: aws.String(bucket),
+				Key:    aws.String(key),
+			})
+			require.NoError(t, err)
+			assert.Equal(t, want, aws.ToString(out.ContentType))
+		})
 	}
 }
 
@@ -83,17 +135,26 @@ func cleanupTestSite() {
 func TestRedBucket(t *testing.T) {
 	ctx := t.Context()
 
+	// Build the test site in a temp dir so the bundled example site is never
+	// touched. Go removes it only after the deferred destroy has run, so the
+	// files still exist when destroy evaluates fileset().
+	siteDir := t.TempDir()
+	opts.Vars["website_path"] = siteDir
+
 	defer test_structure.RunTestStage(t, "terraform_destroy", func() {
-		cleanupTestSite()
 		destroyTerraform(t, ctx)
 	})
 
 	test_structure.RunTestStage(t, "terraform_init_and_apply", func() {
-		createTestSite()
+		createTestSite(t, siteDir)
 		deployTerraform(t, ctx)
 	})
 
 	test_structure.RunTestStage(t, "validate_red_bucket_names", func() {
 		verifyRedBucketNames(t, ctx)
+	})
+
+	test_structure.RunTestStage(t, "validate_website_objects", func() {
+		verifyWebsiteObjects(t, ctx)
 	})
 }
