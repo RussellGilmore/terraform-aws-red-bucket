@@ -18,27 +18,26 @@ brew install aquasecurity/trivy/trivy
 
 ## Security posture
 
--   All public access blocked; SSE-S3 encryption and versioning always on
--   `force_destroy` defaults to `false`
--   Static-website mode uses CloudFront Origin Access Control (OAC) with a
-    distribution-scoped bucket policy — the bucket is never publicly readable
--   HTTPS enforced with an ACM-managed certificate (TLS 1.2_2021 minimum)
--   Scanned with Trivy and gitleaks; integration-tested with Terratest
+- All public access blocked; SSE-S3 encryption and versioning always on
+- `force_destroy` defaults to `false`
+- Static-website mode uses CloudFront Origin Access Control (OAC) with a
+  distribution-scoped bucket policy — the bucket is never publicly readable
+- HTTPS enforced with an ACM-managed certificate (TLS 1.2_2021 minimum)
+- Scanned with Trivy and gitleaks; integration-tested with Terratest
 -
 
 ## Features
 
--   Creates a private, versioned, encrypted S3 bucket with all public access
-    blocked
--   `force_destroy` defaults to false to guard against accidental data loss
--   Optionally serves the bucket as a static website behind CloudFront over
-    HTTPS
--   Uses CloudFront Origin Access Control (OAC) so the bucket is never publicly
-    readable
--   Provisions and validates an ACM certificate via DNS for the website domain
--   Optionally enables Lambda@Edge authentication on the distribution
--   Optional opt-in CloudFront access logging to an S3 bucket you provide
--   Configurable tags applied across all resource
+- Creates a private, versioned, encrypted S3 bucket with all public access
+  blocked
+- `force_destroy` defaults to false to guard against accidental data loss
+- Optionally serves the bucket as a static website behind CloudFront over HTTPS
+- Uses CloudFront Origin Access Control (OAC) so the bucket is never publicly
+  readable
+- Provisions and validates an ACM certificate via DNS for the website domain
+- Optionally enables Lambda@Edge authentication on the distribution
+- Optional opt-in CloudFront access logging to an S3 bucket you provide
+- Configurable tags applied across all resource
 
 ## Usage
 
@@ -63,14 +62,14 @@ module "bucket" {
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.15.0 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.47.0 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.17.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.75.0 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.47.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.75.0 |
 
 ## Modules
 
