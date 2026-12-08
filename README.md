@@ -90,7 +90,6 @@ No modules.
 | [aws_s3_bucket_public_access_block.s3_public_access_block](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_public_access_block) | resource |
 | [aws_s3_bucket_server_side_encryption_configuration.s3_encryption](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_server_side_encryption_configuration) | resource |
 | [aws_s3_bucket_versioning.s3_versioning](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_versioning) | resource |
-| [aws_s3_bucket_website_configuration.hosting](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_website_configuration) | resource |
 | [aws_s3_object.website_objects](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_object) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_partition.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/partition) | data source |
@@ -118,8 +117,9 @@ No modules.
 
 | Name | Description |
 | ---- | ----------- |
+| <a name="output_cloudfront_domain_name"></a> [cloudfront\_domain\_name](#output\_cloudfront\_domain\_name) | CloudFront distribution domain name (*.cloudfront.net). Null when enable\_static\_website is false. |
 | <a name="output_red_bucket_name"></a> [red\_bucket\_name](#output\_red\_bucket\_name) | The S3 bucket for storing whatever you want |
-| <a name="output_website_record"></a> [website\_record](#output\_website\_record) | Route 53 record for the website |
-| <a name="output_website_url"></a> [website\_url](#output\_website\_url) | Website URL (HTTPS) |
+| <a name="output_website_record"></a> [website\_record](#output\_website\_record) | Route 53 record name for the website. Null when enable\_static\_website is false. |
+| <a name="output_website_url"></a> [website\_url](#output\_website\_url) | Website URL (https://<record\_name>). Null when enable\_static\_website is false. |
 <!-- END_TF_DOCS -->
 <!-- prettier-ignore-end -->

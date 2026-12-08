@@ -4,16 +4,6 @@ data "aws_route53_zone" "zone" {
   name  = var.apex_domain
 }
 
-# Configure the S3 bucket for static website hosting
-resource "aws_s3_bucket_website_configuration" "hosting" {
-  count  = var.enable_static_website ? 1 : 0
-  bucket = aws_s3_bucket.red_bucket.id
-
-  index_document {
-    suffix = "index.html"
-  }
-}
-
 # Origin Access Control — the modern replacement for Origin Access Identity.
 # OAC supports SigV4, all regions, and SSE-KMS origins; OAI is legacy.
 resource "aws_cloudfront_origin_access_control" "default" {
@@ -56,7 +46,6 @@ resource "aws_s3_bucket_policy" "bucket_policy" {
 # Configure the CloudFront distribution for the static website
 # Access logging is opt-in via var.logging_bucket; when unset, no log
 # target exists to configure. Consumers needing logging supply a bucket.
-# trivy:ignore:AVD-AWS-0010
 # WAF is intentionally out of scope for this module. A web ACL is a billed,
 # us-east-1/CLOUDFRONT-scoped resource whose managed rule groups should be
 # chosen deliberately by the consumer. Associate one via web_acl_id if needed.

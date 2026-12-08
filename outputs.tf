@@ -4,14 +4,20 @@ output "red_bucket_name" {
   description = "The S3 bucket for storing whatever you want"
 }
 
-# Purpose: Return the website URL for the CloudFront distribution
+# Purpose: Return the public HTTPS URL of the website
 output "website_url" {
-  description = "Website URL (HTTPS)"
-  value       = var.enable_static_website ? aws_cloudfront_distribution.distribution[0].domain_name : "Static website not enabled."
+  description = "Website URL (https://<record_name>). Null when enable_static_website is false."
+  value       = var.enable_static_website ? "https://${aws_route53_record.record[0].name}" : null
+}
+
+# Purpose: Return the CloudFront distribution's own domain name
+output "cloudfront_domain_name" {
+  description = "CloudFront distribution domain name (*.cloudfront.net). Null when enable_static_website is false."
+  value       = one(aws_cloudfront_distribution.distribution[*].domain_name)
 }
 
 # Purpose: Return the Route 53 record for the website
 output "website_record" {
-  description = "Route 53 record for the website"
-  value       = var.enable_static_website ? aws_route53_record.record[0].name : "Static website not enabled."
+  description = "Route 53 record name for the website. Null when enable_static_website is false."
+  value       = one(aws_route53_record.record[*].name)
 }
