@@ -80,8 +80,10 @@ resource "aws_cloudfront_distribution" "distribution" {
     origin_access_control_id = aws_cloudfront_origin_access_control.default[0].id
   }
 
+  # Reference the validation resource rather than the cert itself so the
+  # distribution isn't created until ACM has issued the certificate.
   viewer_certificate {
-    acm_certificate_arn      = aws_acm_certificate.public_cert[0].arn
+    acm_certificate_arn      = aws_acm_certificate_validation.public_cert_validation[0].certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
