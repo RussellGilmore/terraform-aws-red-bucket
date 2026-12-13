@@ -16,6 +16,12 @@ output "cloudfront_domain_name" {
   value       = one(aws_cloudfront_distribution.distribution[*].domain_name)
 }
 
+# Purpose: Return the CloudFront distribution ID, e.g. for cache invalidations
+output "cloudfront_distribution_id" {
+  description = "CloudFront distribution ID, used for cache invalidations. Null when enable_static_website is false."
+  value       = one(aws_cloudfront_distribution.distribution[*].id)
+}
+
 # Purpose: Return the Route 53 record for the website
 output "website_record" {
   description = "Route 53 record name for the website. Null when enable_static_website is false."

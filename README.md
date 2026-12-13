@@ -117,6 +117,7 @@ No modules.
 
 | Name | Description |
 | ---- | ----------- |
+| <a name="output_cloudfront_distribution_id"></a> [cloudfront\_distribution\_id](#output\_cloudfront\_distribution\_id) | CloudFront distribution ID, used for cache invalidations. Null when enable\_static\_website is false. |
 | <a name="output_cloudfront_domain_name"></a> [cloudfront\_domain\_name](#output\_cloudfront\_domain\_name) | CloudFront distribution domain name (*.cloudfront.net). Null when enable\_static\_website is false. |
 | <a name="output_red_bucket_name"></a> [red\_bucket\_name](#output\_red\_bucket\_name) | The S3 bucket for storing whatever you want |
 | <a name="output_website_record"></a> [website\_record](#output\_website\_record) | Route 53 record name for the website. Null when enable\_static\_website is false. |
