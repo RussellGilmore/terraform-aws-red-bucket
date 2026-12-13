@@ -90,6 +90,11 @@ resource "aws_cloudfront_distribution" "distribution" {
     cached_methods   = ["GET", "HEAD"]
     target_origin_id = var.project_name
 
+    # Let CloudFront compress text assets (HTML, CSS, JS, JSON, SVG, ...) for
+    # viewers that send Accept-Encoding. Gzip only while this behavior uses
+    # legacy forwarded_values; Brotli needs a cache policy.
+    compress = true
+
     forwarded_values {
       query_string = var.enable_authentication ? true : false
       headers      = var.enable_authentication ? ["Authorization", "CloudFront-Viewer-Country"] : []
