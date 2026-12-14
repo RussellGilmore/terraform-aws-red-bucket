@@ -57,3 +57,7 @@ output "website_url" {
 output "red_bucket_name" {
   value = module.static_website.red_bucket_name
 }
+
+output "cloudfront_distribution_id" {
+  value = module.static_website.cloudfront_distribution_id
+}
