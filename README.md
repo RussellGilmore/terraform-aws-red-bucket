@@ -7,8 +7,8 @@ optional secure static-website mode fronted by CloudFront over HTTPS.
 
 **Requirements:**
 
-1. Terraform >= 1.15.0
-2. Trivy >= 0.68.2
+1. Terraform >= 1.17.0
+2. Trivy >= 0.77.0
 
 Trivy can be installed via Homebrew on macOS with the command:
 
@@ -55,6 +55,108 @@ module "bucket" {
   bucket_name  = "data"
 }
 ```
+
+### Static website
+
+Serves a folder of static files over HTTPS at a subdomain you own. The bucket
+stays private: CloudFront reads it through Origin Access Control (OAC), and the
+site is the only public entry point. See
+[`examples/static-website`](./examples/static-website).
+
+**Before you start:**
+
+- A Route 53 public hosted zone for your apex domain (e.g. `example.com`) in the
+  same AWS account
+- Your site built into a folder, e.g. `dist/`
+
+```hcl
+terraform {
+  required_version = ">= 1.17.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 6.75.0"
+    }
+  }
+}
+
+# CloudFront only accepts ACM certificates from us-east-1, so the provider
+# passed to this module must be in us-east-1.
+provider "aws" {
+  region = "us-east-1"
+}
+
+module "website" {
+  source  = "RussellGilmore/red-bucket/aws"
+  version = "~> 3.0"
+
+  project_name = "my-project"
+  bucket_name  = "site"
+
+  enable_static_website = true
+  apex_domain           = "example.com"
+  record_name           = "www.example.com"
+  website_path          = "${path.module}/dist"
+
+  additional_tags = {
+    Environment = "production"
+  }
+}
+
+output "website_url" {
+  value = module.website.website_url
+}
+
+output "cloudfront_distribution_id" {
+  value = module.website.cloudfront_distribution_id
+}
+```
+
+**Deploy:**
+
+```bash
+terraform init
+terraform apply
+```
+
+The first apply waits for ACM to validate the certificate and for CloudFront to
+deploy the distribution, which can take several minutes. When it finishes,
+`website_url` is the site's address (e.g. `https://www.example.com`).
+
+**Update the site:** rebuild into `dist/`, apply again, then invalidate the
+CloudFront cache. Only files whose contents changed are uploaded; the
+invalidation makes viewers see the new version immediately instead of after the
+cache expires (up to an hour by default).
+
+```bash
+terraform apply
+aws cloudfront create-invalidation \
+  --distribution-id "$(terraform output -raw cloudfront_distribution_id)" \
+  --paths "/*"
+```
+
+**Things to know:**
+
+- **Public by design.** Anyone can read the site. To require sign-in, set
+  `enable_authentication = true` and pass a Lambda@Edge function's versioned ARN
+  as `auth_lambda_arn`.
+- **`record_name` must be a subdomain.** The module creates a CNAME record,
+  which can't live at the apex of a zone.
+- **Everything under `website_path` is uploaded**, including subfolders and
+  hidden files. Point it at your build output, not your project root, and use
+  `${path.module}` so the path doesn't depend on where Terraform runs.
+- **Content types are set automatically** from file extensions (HTML, CSS, JS,
+  JSON, SVG, fonts, images and more), and text assets are served
+  gzip-compressed.
+- **Folder index pages aren't resolved.** `index.html` is served for `/` only;
+  `/docs/` returns 403, not `/docs/index.html`. Link to pages by their full path
+  (`/docs/index.html`) or build a single-page site.
+- **Missing files return 403, not 404**, because CloudFront can read objects but
+  not list the bucket.
+- **Viewers are restricted to the United States.**
+- **Access logging is optional:** set `logging_bucket` to an S3 bucket that
+  accepts CloudFront logs.
 
 <!-- prettier-ignore-start -->
 <!-- BEGIN_TF_DOCS -->
