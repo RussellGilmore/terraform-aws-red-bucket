@@ -1,0 +1,58 @@
+// Red Bucket folder index rewrite (CloudFront Functions, cloudfront-js-2.0).
+// Rendered by Terraform templatefile(); the two values below are injected.
+//
+//   /           -> /<root_object>
+//   /docs/      -> /docs/<index_file_name>
+//   /docs       -> 301 redirect to /docs/ (query string kept)
+//   /css/a.css  -> unchanged (last path segment has a file extension)
+
+var ROOT_OBJECT = ${jsonencode(root_object)};
+var INDEX_FILE_NAME = ${jsonencode(index_file_name)};
+
+// Rebuild the query string from CloudFront's parsed querystring object so a
+// redirect doesn't drop it. Values are passed through as CloudFront gives them.
+function toQueryString(querystring) {
+  var parts = [];
+  for (var name in querystring) {
+    var param = querystring[name];
+    if (param.multiValue) {
+      for (var i = 0; i < param.multiValue.length; i++) {
+        parts.push(name + '=' + param.multiValue[i].value);
+      }
+    } else if (param.value === '') {
+      parts.push(name);
+    } else {
+      parts.push(name + '=' + param.value);
+    }
+  }
+  return parts.join('&');
+}
+
+function handler(event) {
+  var request = event.request;
+  var uri = request.uri;
+
+  if (uri === '/') {
+    request.uri = '/' + ROOT_OBJECT;
+    return request;
+  }
+
+  if (uri.endsWith('/')) {
+    request.uri = uri + INDEX_FILE_NAME;
+    return request;
+  }
+
+  var lastSegment = uri.substring(uri.lastIndexOf('/') + 1);
+  if (lastSegment.indexOf('.') === -1) {
+    var query = toQueryString(request.querystring);
+    return {
+      statusCode: 301,
+      statusDescription: 'Moved Permanently',
+      headers: {
+        location: { value: uri + '/' + (query ? '?' + query : '') }
+      }
+    };
+  }
+
+  return request;
+}
