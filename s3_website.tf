@@ -1,7 +1,46 @@
+locals {
+  # File name served for folder URLs: /docs/ -> /docs/<index_file_name>.
+  # index_document may be a path (app/home.html); folders use only its name.
+  index_file_name = basename(var.index_document)
+
+  # The rewrite function and the Lambda@Edge auth function would both need the
+  # viewer-request event, and CloudFront allows only one there. With auth on,
+  # the auth function is responsible for rewriting folder URLs itself.
+  create_index_rewrite = var.enable_static_website && var.enable_index_rewrite && !var.enable_authentication
+
+  # Default error pages. S3 answers 403 for missing objects because CloudFront
+  # can read objects but not list the bucket, so without auth both codes mean
+  # "not found". With auth on, 403 and 404 each get their own page.
+  default_error_responses = var.enable_authentication ? [
+    { error_code = 403, response_code = 403, response_page_path = "/403.html" },
+    { error_code = 404, response_code = 404, response_page_path = "/404.html" },
+    ] : [
+    { error_code = 403, response_code = 404, response_page_path = "/404.html" },
+    { error_code = 404, response_code = 404, response_page_path = "/404.html" },
+  ]
+
+  error_responses = var.custom_error_responses != null ? var.custom_error_responses : local.default_error_responses
+}
+
 # This data source is used to get the hosted zone ID for the domain name
 data "aws_route53_zone" "zone" {
   count = var.enable_static_website ? 1 : 0
   name  = var.apex_domain
+}
+
+# Folder index rewrite and trailing-slash redirect. See
+# functions/index_rewrite.js.tftpl for the exact behaviour. Function names
+# allow only letters, digits, '-' and '_' (max 64 chars), so dots are replaced.
+resource "aws_cloudfront_function" "index_rewrite" {
+  count   = local.create_index_rewrite ? 1 : 0
+  name    = replace("${var.project_name}-${var.bucket_name}-index-rewrite", ".", "-")
+  comment = "Red Bucket folder index rewrite"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code = templatefile("${path.module}/functions/index_rewrite.js.tftpl", {
+    root_object     = var.index_document
+    index_file_name = local.index_file_name
+  })
 }
 
 # Origin Access Control — the modern replacement for Origin Access Identity.
@@ -56,7 +95,7 @@ resource "aws_cloudfront_distribution" "distribution" {
   enabled             = true
   is_ipv6_enabled     = true
   comment             = "Red Bucket Distribution"
-  default_root_object = "index.html"
+  default_root_object = var.index_document
   price_class         = "PriceClass_100"
 
   aliases = [var.record_name]
@@ -116,21 +155,20 @@ resource "aws_cloudfront_distribution" "distribution" {
         include_body = false
       }
     }
+
+    dynamic "function_association" {
+      for_each = local.create_index_rewrite ? [1] : []
+      content {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.index_rewrite[0].arn
+      }
+    }
   }
 
+  # Error pages come from var.custom_error_responses, or the defaults in
+  # local.default_error_responses when it's null. [] turns them off.
   dynamic "custom_error_response" {
-    for_each = var.enable_authentication ? [
-      {
-        error_code         = 403
-        response_code      = 403
-        response_page_path = "/403.html"
-      },
-      {
-        error_code         = 404
-        response_code      = 404
-        response_page_path = "/404.html"
-      }
-    ] : []
+    for_each = local.error_responses
 
     content {
       error_code         = custom_error_response.value.error_code
