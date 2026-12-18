@@ -1,27 +1,3 @@
-locals {
-  # File name served for folder URLs: /docs/ -> /docs/<index_file_name>.
-  # index_document may be a path (app/home.html); folders use only its name.
-  index_file_name = basename(var.index_document)
-
-  # The rewrite function and the Lambda@Edge auth function would both need the
-  # viewer-request event, and CloudFront allows only one there. With auth on,
-  # the auth function is responsible for rewriting folder URLs itself.
-  create_index_rewrite = var.enable_static_website && var.enable_index_rewrite && !var.enable_authentication
-
-  # Default error pages. S3 answers 403 for missing objects because CloudFront
-  # can read objects but not list the bucket, so without auth both codes mean
-  # "not found". With auth on, 403 and 404 each get their own page.
-  default_error_responses = var.enable_authentication ? [
-    { error_code = 403, response_code = 403, response_page_path = "/403.html" },
-    { error_code = 404, response_code = 404, response_page_path = "/404.html" },
-    ] : [
-    { error_code = 403, response_code = 404, response_page_path = "/404.html" },
-    { error_code = 404, response_code = 404, response_page_path = "/404.html" },
-  ]
-
-  error_responses = var.custom_error_responses != null ? var.custom_error_responses : local.default_error_responses
-}
-
 # This data source is used to get the hosted zone ID for the domain name
 data "aws_route53_zone" "zone" {
   count = var.enable_static_website ? 1 : 0
