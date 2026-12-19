@@ -3,10 +3,13 @@ package test
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -41,6 +44,8 @@ var (
 // dotted directory name, and files with no or an unknown extension.
 var testSiteFiles = map[string]string{
 	"index.html":        "text/html; charset=utf-8",
+	"404.html":          "text/html; charset=utf-8",
+	"docs/index.html":   "text/html; charset=utf-8",
 	"css/style.css":     "text/css; charset=utf-8",
 	"js/app.js":         "text/javascript; charset=utf-8",
 	"js/vendor/lib.mjs": "text/javascript; charset=utf-8",
@@ -74,13 +79,27 @@ func verifyRedBucketNames(t *testing.T, ctx context.Context) {
 	assert.Equal(t, expectedBucketName, actualBucketName)
 }
 
+// gzipFixture is padded past CloudFront's 1,000-byte minimum so the
+// compression check has something CloudFront will actually compress.
+const gzipFixture = "css/style.css"
+
+// fixtureBody returns a file's test content. Every body names its own path,
+// so HTTP checks can tell which object CloudFront actually served.
+func fixtureBody(rel string) []byte {
+	body := fmt.Appendf(nil, "red-bucket fixture: %s\n", rel)
+	if rel == gzipFixture {
+		body = append(body, strings.Repeat("body { margin: 0; }\n", 200)...)
+	}
+	return body
+}
+
 // createTestSite writes every file in testSiteFiles under dir, creating the
 // nested folders as it goes.
 func createTestSite(t *testing.T, dir string) {
 	for rel := range testSiteFiles {
 		path := filepath.Join(dir, filepath.FromSlash(rel))
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, "red-bucket fixture: %s\n", rel), 0o644))
+		require.NoError(t, os.WriteFile(path, fixtureBody(rel), 0o644))
 	}
 }
 
@@ -131,6 +150,113 @@ func verifyWebsiteObjects(t *testing.T, ctx context.Context) {
 	}
 }
 
+// httpCheck is one request made through the CloudFront distribution and what
+// the response must look like. Empty fields aren't checked.
+type httpCheck struct {
+	name         string
+	path         string
+	reqHeaders   map[string]string
+	wantStatus   int
+	wantBody     string
+	wantLocation string
+	wantHeaders  map[string]string
+}
+
+var httpChecks = []httpCheck{
+	{
+		name:       "root serves the index document",
+		path:       "/",
+		wantStatus: http.StatusOK,
+		wantBody:   "red-bucket fixture: index.html",
+	},
+	{
+		name:       "folder URL serves its index document",
+		path:       "/docs/",
+		wantStatus: http.StatusOK,
+		wantBody:   "red-bucket fixture: docs/index.html",
+	},
+	{
+		name:         "extensionless path redirects to a trailing slash",
+		path:         "/docs?ref=test",
+		wantStatus:   http.StatusMovedPermanently,
+		wantLocation: "/docs/?ref=test",
+	},
+	{
+		name:       "missing file serves the 404 page",
+		path:       "/does-not-exist.html",
+		wantStatus: http.StatusNotFound,
+		wantBody:   "red-bucket fixture: 404.html",
+	},
+	{
+		name:       "missing folder serves the 404 page",
+		path:       "/no-such-folder/",
+		wantStatus: http.StatusNotFound,
+		wantBody:   "red-bucket fixture: 404.html",
+	},
+	{
+		name:       "text assets are gzip compressed",
+		path:       "/" + gzipFixture,
+		reqHeaders: map[string]string{"Accept-Encoding": "gzip"},
+		wantStatus: http.StatusOK,
+		wantHeaders: map[string]string{
+			"Content-Encoding": "gzip",
+			"Content-Type":     "text/css; charset=utf-8",
+		},
+	},
+}
+
+// verifyCloudFrontBehaviour requests the site through the distribution's own
+// *.cloudfront.net domain (no DNS wait) and checks the index rewrite, the
+// redirect, the error pages and compression. Each check retries for up to three
+// minutes in case an edge location hasn't picked up the configuration yet.
+func verifyCloudFrontBehaviour(t *testing.T, ctx context.Context) {
+	domain := terraform.OutputContext(t, ctx, opts, "cloudfront_domain_name")
+
+	client := &http.Client{
+		Timeout: 30 * time.Second,
+		// Report redirects instead of following them.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	for _, check := range httpChecks {
+		t.Run(check.name, func(t *testing.T) {
+			assert.EventuallyWithT(t, func(c *assert.CollectT) {
+				req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+domain+check.path, nil)
+				if !assert.NoError(c, err) {
+					return
+				}
+				for name, value := range check.reqHeaders {
+					req.Header.Set(name, value)
+				}
+
+				resp, err := client.Do(req)
+				if !assert.NoError(c, err) {
+					return
+				}
+				defer resp.Body.Close()
+
+				body, err := io.ReadAll(resp.Body)
+				if !assert.NoError(c, err) {
+					return
+				}
+
+				assert.Equal(c, check.wantStatus, resp.StatusCode)
+				if check.wantBody != "" {
+					assert.Contains(c, string(body), check.wantBody)
+				}
+				if check.wantLocation != "" {
+					assert.Equal(c, check.wantLocation, resp.Header.Get("Location"))
+				}
+				for name, value := range check.wantHeaders {
+					assert.Equal(c, value, resp.Header.Get(name), name)
+				}
+			}, 3*time.Minute, 15*time.Second)
+		})
+	}
+}
+
 // Test the red bucket terraform module
 func TestRedBucket(t *testing.T) {
 	ctx := t.Context()
@@ -156,5 +282,9 @@ func TestRedBucket(t *testing.T) {
 
 	test_structure.RunTestStage(t, "validate_website_objects", func() {
 		verifyWebsiteObjects(t, ctx)
+	})
+
+	test_structure.RunTestStage(t, "validate_cloudfront_behaviour", func() {
+		verifyCloudFrontBehaviour(t, ctx)
 	})
 }
