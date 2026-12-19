@@ -63,84 +63,11 @@ stays private: CloudFront reads it through Origin Access Control (OAC), and the
 site is the only public entry point. See
 [`examples/static-website`](./examples/static-website).
 
-**Before you start:**
-
-- A Route 53 public hosted zone for your apex domain (e.g. `example.com`) in the
-  same AWS account
-- Your site built into a folder, e.g. `dist/`
-
-```hcl
-terraform {
-  required_version = ">= 1.17.0"
-
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = ">= 6.75.0"
-    }
-  }
-}
-
-# CloudFront only accepts ACM certificates from us-east-1, so the provider
-# passed to this module must be in us-east-1.
-provider "aws" {
-  region = "us-east-1"
-}
-
-module "website" {
-  source  = "RussellGilmore/red-bucket/aws"
-  version = "~> 3.0"
-
-  project_name = "my-project"
-  bucket_name  = "site"
-
-  enable_static_website = true
-  apex_domain           = "example.com"
-  record_name           = "www.example.com"
-  website_path          = "${path.module}/dist"
-
-  additional_tags = {
-    Environment = "production"
-  }
-}
-
-output "website_url" {
-  value = module.website.website_url
-}
-
-output "cloudfront_distribution_id" {
-  value = module.website.cloudfront_distribution_id
-}
-```
-
-**Deploy:**
-
-```bash
-terraform init
-terraform apply
-```
-
-The first apply waits for ACM to validate the certificate and for CloudFront to
-deploy the distribution, which can take several minutes. When it finishes,
-`website_url` is the site's address (e.g. `https://www.example.com`).
-
-**Update the site:** rebuild into `dist/`, apply again, then invalidate the
-CloudFront cache. Only files whose contents changed are uploaded; the
-invalidation makes viewers see the new version immediately instead of after the
-cache expires (up to an hour by default).
-
-```bash
-terraform apply
-aws cloudfront create-invalidation \
-  --distribution-id "$(terraform output -raw cloudfront_distribution_id)" \
-  --paths "/*"
-```
-
 **Things to know:**
 
 - **Public by design.** Anyone can read the site. To require sign-in, set
   `enable_authentication = true` and pass a Lambda@Edge function's versioned ARN
-  as `auth_lambda_arn`.
+  as `auth_lambda_arn`. See [With authentication](#with-authentication).
 - **`record_name` must be a subdomain.** The module creates a CNAME record,
   which can't live at the apex of a zone.
 - **Everything under `website_path` is uploaded**, including subfolders and
@@ -149,14 +76,84 @@ aws cloudfront create-invalidation \
 - **Content types are set automatically** from file extensions (HTML, CSS, JS,
   JSON, SVG, fonts, images and more), and text assets are served
   gzip-compressed.
-- **Folder index pages aren't resolved.** `index.html` is served for `/` only;
-  `/docs/` returns 403, not `/docs/index.html`. Link to pages by their full path
-  (`/docs/index.html`) or build a single-page site.
-- **Missing files return 403, not 404**, because CloudFront can read objects but
-  not list the bucket.
+- **Folder URLs work.** `/docs/` serves `/docs/index.html`, and `/docs`
+  redirects to `/docs/`. See
+  [Index page and folder URLs](#index-page-and-folder-urls).
+- **Add a `404.html`** to your site. Missing pages serve it with a 404 status.
+  See [Error pages](#error-pages).
 - **Viewers are restricted to the United States.**
 - **Access logging is optional:** set `logging_bucket` to an S3 bucket that
   accepts CloudFront logs.
+
+#### Index page and folder URLs
+
+`index_document` sets the page served for the site root. It defaults to
+`index.html` and can be renamed or placed in a folder (`app/home.html`), with no
+leading slash.
+
+A CloudFront Function handles folder URLs, using the file name of
+`index_document`:
+
+| Request      | Served                                      |
+| ------------ | ------------------------------------------- |
+| `/`          | `/index.html` (the full `index_document`)   |
+| `/docs/`     | `/docs/index.html`                          |
+| `/docs`      | 301 redirect to `/docs/`, query string kept |
+| `/css/a.css` | `/css/a.css`, unchanged                     |
+
+The redirect keeps relative links in the page resolving against `/docs/`. A path
+whose last segment contains a dot (`/v1.2`) is treated as a file, so link to
+such folders with a trailing slash (`/v1.2/`).
+
+Set `enable_index_rewrite = false` to turn this off, for example for a
+single-page app.
+
+#### Error pages
+
+Because CloudFront can read objects but not list the bucket, S3 returns 403 for
+a missing file, not 404. By default the module maps both codes to your 404 page:
+
+| S3 response | Served                 |
+| ----------- | ---------------------- |
+| 403         | `/404.html` with a 404 |
+| 404         | `/404.html` with a 404 |
+
+If the page doesn't exist in the bucket, visitors get CloudFront's plain error
+instead. To use different pages, set `custom_error_responses`; set it to `[]`
+for no custom error pages.
+
+```hcl
+  custom_error_responses = [
+    { error_code = 403, response_code = 404, response_page_path = "/errors/not-found.html" },
+    { error_code = 404, response_code = 404, response_page_path = "/errors/not-found.html" },
+  ]
+```
+
+#### Single-page apps
+
+For an app whose router handles every path, serve `index.html` for anything that
+isn't a file and turn off the folder rewrite:
+
+```hcl
+  enable_index_rewrite = false
+
+  custom_error_responses = [
+    { error_code = 403, response_code = 200, response_page_path = "/index.html" },
+    { error_code = 404, response_code = 200, response_page_path = "/index.html" },
+  ]
+```
+
+#### With authentication
+
+- CloudFront allows one edge function on the viewer-request event, and the auth
+  function takes it, so the folder rewrite isn't created. Your auth function
+  should rewrite folder URLs itself after authorizing the request (append
+  `index.html` to paths ending in `/`).
+- Error pages default to `/403.html` (403) and `/404.html` (404). S3 still
+  returns 403 for missing files, so a broken link shows the 403 page.
+- If your auth function redirects denied visitors to `/403.html`, let
+  `/403.html` and the files it loads through without authentication, or the
+  browser will loop.
 
 <!-- prettier-ignore-start -->
 <!-- BEGIN_TF_DOCS -->
