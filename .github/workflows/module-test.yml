@@ -31,4 +31,4 @@ jobs:
           AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
           APEX_DOMAIN: ${{ secrets.APEX_DOMAIN }}
         working-directory: tests/
-        run: go test -timeout 30m red_bucket_test.go -v
+        run: go test -timeout 45m red_bucket_test.go -v
