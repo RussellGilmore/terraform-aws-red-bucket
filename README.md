@@ -50,6 +50,7 @@ provider "aws" {
 
 module "bucket" {
   source = "RussellGilmore/red-bucket/aws"
+  version = "~> 3.0"
 
   project_name = "my-project"
   bucket_name  = "data"
@@ -62,6 +63,90 @@ Serves a folder of static files over HTTPS at a subdomain you own. The bucket
 stays private: CloudFront reads it through Origin Access Control (OAC), and the
 site is the only public entry point. See
 [`examples/static-website`](./examples/static-website).
+
+**Before you start:**
+
+- A Route 53 public hosted zone for your apex domain (e.g. `example.com`) in the
+  same AWS account
+- Your site built into a folder, e.g. `dist/`, with a `404.html` alongside
+  `index.html`
+
+```text
+dist/
+├── index.html
+├── 404.html
+├── css/
+│   └── site.css
+└── docs/
+    └── index.html
+```
+
+```hcl
+terraform {
+  required_version = ">= 1.17.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 6.75.0"
+    }
+  }
+}
+
+# CloudFront only accepts ACM certificates from us-east-1, so the provider
+# passed to this module must be in us-east-1.
+provider "aws" {
+  region = "us-east-1"
+}
+
+module "website" {
+  source  = "RussellGilmore/red-bucket/aws"
+  version = "~> 3.0"
+
+  project_name = "my-project"
+  bucket_name  = "site"
+
+  enable_static_website = true
+  apex_domain           = "example.com"
+  record_name           = "www.example.com"
+  website_path          = "${path.module}/dist"
+
+  additional_tags = {
+    Environment = "production"
+  }
+}
+
+output "website_url" {
+  value = module.website.website_url
+}
+
+output "cloudfront_distribution_id" {
+  value = module.website.cloudfront_distribution_id
+}
+```
+
+**Deploy:**
+
+```bash
+terraform init
+terraform apply
+```
+
+The first apply waits for ACM to validate the certificate and for CloudFront to
+deploy the distribution, which can take several minutes. When it finishes,
+`website_url` is the site's address (`https://www.example.com`).
+
+**Update the site:** rebuild into `dist/`, apply again, then invalidate the
+CloudFront cache. Only files whose contents changed are uploaded; the
+invalidation makes visitors see the new version right away instead of after the
+cache expires (up to an hour by default).
+
+```bash
+terraform apply
+aws cloudfront create-invalidation \
+  --distribution-id "$(terraform output -raw cloudfront_distribution_id)" \
+  --paths "/*"
+```
 
 **Things to know:**
 
