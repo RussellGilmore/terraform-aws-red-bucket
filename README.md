@@ -30,6 +30,8 @@ brew install aquasecurity/trivy/trivy
 
 - Creates a private, versioned, encrypted S3 bucket with all public access
   blocked
+- HTTPS enforced with an ACM-managed ECDSA P-384 certificate (TLS 1.2_2021
+  minimum)
 - `force_destroy` defaults to false to guard against accidental data loss
 - Optionally serves the bucket as a static website behind CloudFront over HTTPS
 - Uses CloudFront Origin Access Control (OAC) so the bucket is never publicly

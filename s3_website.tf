@@ -198,11 +198,14 @@ resource "aws_route53_record" "record" {
   records = [aws_cloudfront_distribution.distribution[0].domain_name]
 }
 
-# Create an ACM certificate for the domain name
+# Create an ACM certificate for the domain name.
+# P-384 is the interim choice over RSA-2048 and P-256 until ACM and CloudFront
+# support post-quantum certificates. Changing key_algorithm replaces the cert.
 resource "aws_acm_certificate" "public_cert" {
   count             = var.enable_static_website ? 1 : 0
   domain_name       = var.record_name
   validation_method = "DNS"
+  key_algorithm     = "EC_secp384r1" # gitleaks:allow
 
   tags = local.tags
 
